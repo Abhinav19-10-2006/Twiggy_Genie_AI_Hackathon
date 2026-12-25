@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Twiggy · Evaluation</title>
+  <link rel="icon" href="/static/genie.svg" />
+  <link rel="stylesheet" href="/static/app.css" />
+  <body style="overflow: auto; display: block">
+    <main id="page">
+      <a href="/">← Twiggy Genie</a><br />
+      <h1>Agent evaluation</h1>
+      <br />
+      <form id="unlock" class="row">
+        <label class="wide"
+          >Developer key<input
+            type="password"
+            id="key"
+            autocomplete="off"
+            required /></label
+        ><button class="primary">Open</button>
+      </form>
+      <div id="report" aria-live="polite"></div>
+    </main>
+    <script type="module" src="/static/report.js"></script>
+  </body>
+</html>

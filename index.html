@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>Twiggy Genie · Food by conversation</title>
+    <link rel="icon" href="/static/genie.svg" />
+    <link rel="stylesheet" href="/static/app.css" />
+    <script src="/static/main.js" type="module"></script>
+  </head>
+  <body>
+    <a href="#prompt" class="skip">Skip to composer</a>
+    <aside id="side" aria-label="Navigation"></aside>
+    <div id="shade" hidden></div>
+    <main>
+      <header id="top"></header>
+      <div id="scroll">
+        <section id="page" aria-label="Food assistant"></section>
+      </div>
+      <div id="dock">
+        <div id="quick"></div>
+        <form id="composer">
+          <span id="spark"></span>
+          <textarea
+            id="prompt"
+            rows="1"
+            maxlength="500"
+            placeholder="Ask Genie for anything you’re craving…"
+            aria-label="Message Genie"
+            required
+          ></textarea>
+          <div id="controls"></div>
+        </form>
+        <div id="note"></div>
+      </div>
+    </main>
+    <aside id="basket" aria-label="Your cart" hidden></aside>
+    <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>
