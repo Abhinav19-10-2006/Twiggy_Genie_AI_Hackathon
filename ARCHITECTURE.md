@@ -1,16 +1,43 @@
-# How Twiggy Genie works
+# Twiggy Genie architecture
 
-## Request path
+One FastAPI process serves the browser and the official Python MCP SDK. Both paths use the same registered tools and server-side commerce rules. [Setup and test logins](README.md) · [API contract](API.md)
 
-```text
-Browser ── /api/stream ── Turn ── Gemini planner or local parser ─┐
-Browser ── /api/tools/{name} ─────────────────────────────────────┤
-External Streamable HTTP client ── /mcp ──────────────────────────┤
-                                                                  ▼
-       Bearer → user context → registered FastMCP tools → policy → SQLite
-                                 │                          │
-                                 └─ activity summaries      └─ /api/live events
+## Request diagram
+
+```mermaid
+flowchart TD
+    Web["Browser"] -->|POST /api/eval/token or account login| Session["Session issuer"]
+    External["External MCP client"] -->|POST /api/eval/token| Session
+    Session --> DB[("SQLite")]
+    Web -->|Bearer| Auth["Authentication and rate limits"]
+    External -->|Bearer| Auth
+    Auth -->|POST /api/stream or /api/chat| Turn["Turn router"]
+    Turn -->|Meal request| Planner["Gemini function calling or local parser"]
+    Turn -->|Order issue| Help["Local support"]
+    Planner --> Executor["Validated plan and ranking"]
+    Auth -->|/mcp| MCP["Streamable HTTP"]
+    MCP --> Tools["Eight registered FastMCP tools"]
+    Auth -->|POST /api/tools/name| Tools
+    Executor --> Tools
+    Help -->|track_order| Tools
+    Help -->|Reports| DB
+    Tools --> Rules["Catalogue, diet, budget and confirmation checks"]
+    Menu["Read-only menu JSON"] --> Rules
+    Rules --> DB
+    DB --> Events["Authenticated /api/live"]
+    Events -->|SSE| Web
 ```
+
+The diagram shows the commerce path. The browser also uses authenticated profile, group and history routes. An agent call invokes a registered tool in-process. External clients initialize an MCP session at the exact path `/mcp` and present their bearer on every request. The evaluator always starts with a new user via `POST /api/eval/token`.
+
+| Task | Exact tool names |
+| --- | --- |
+| Discover | `search_restaurants`, `get_menu` |
+| Edit and inspect | `add_to_cart`, `view_cart` |
+| Review and commit | `preview_order`, `place_order` |
+| Follow up | `track_order`, `cancel_order` |
+
+## Code map
 
 | File | Responsibility |
 | --- | --- |
@@ -27,6 +54,54 @@ External Streamable HTTP client ── /mcp ────────────
 | static/ui.js and static/main.js | Escaped components, browser state, keyboard actions, voice, REST, NDJSON and SSE |
 | evaluate.py and static/report.js | Independent HTTP checks and protected local report |
 
+## Data model
+
+The three SQLite tables are defined in [storage.py](storage.py). The diagram shows logical relationships. Application code enforces membership and ownership. SQLite has no declared foreign keys in this schema.
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : authenticates
+    USERS ||--o{ PARTIES : organizes
+    USERS }o--o{ PARTIES : participates
+    USERS {
+        TEXT id PK
+        TEXT email UK
+        TEXT password
+        TEXT state
+    }
+    SESSIONS {
+        TEXT hash PK
+        TEXT uid
+        REAL expires
+    }
+    PARTIES {
+        TEXT code PK
+        TEXT owner
+        REAL expires
+        TEXT data
+    }
+```
+
+| Record | Contents and relationships |
+| --- | --- |
+| `users` | Random user ID. Guest email and password are null. Registered users have a normalized email and a derived password hash. |
+| `users.state` | JSON profile, restrictions, preferences, history, favourites, personal cart, current group reference and pending preview. The cart maps dish IDs to quantities. |
+| Orders and reports | Nested in the owning user's state. Orders capture items, prices, totals, creation time and status. A report links to an order and issue, with a private reference and resolution status. |
+| `sessions` | Token digest linked by `uid` to one user. Expiry uses Unix seconds. A user can hold several sessions. |
+| `parties` | The code is the digest of the invitation. The JSON includes the invitation, a version and participant carts keyed by user ID. The owner alone can check out. Treat database backups as sensitive. |
+| Catalogue | [Restaurants](data/restaurants.json) and [dishes](data/dishes.json) load into memory. Each dish references a restaurant by `restaurant_id`. Original IDs such as `R001` and `D0001` remain unchanged. |
+| Evaluation | [Sample intents](data/intents.json) drive a separate HTTP test runner. Saved reports contain measured case outcomes. The agent does not route by intent ID. |
+
+## Design trade-offs
+
+| Decision | Benefit | Cost and next step |
+| --- | --- | --- |
+| One worker with SQLite and per-user JSON | Checkout and preview invalidation fit in one transaction. The app runs on a laptop. | Writes serialize and large histories cost more to update. Move orders to indexed tables and coordinate locks before scaling across workers. |
+| Shared in-process tools plus HTTP MCP | The UI and agents use identical commerce checks without extra local network calls. | In-process tests alone miss transport failures. [test_mcp.py](test_mcp.py) exercises all eight tools over HTTP. |
+| Constrained Gemini plans and verified response templates | Prices, IDs and availability come from the catalogue and user state. Deterministic mode remains available offline. | Unfamiliar phrasing can need clarification. Reranking adds a model call, latency and potential cost. |
+| Accelerated delivery events | A short demo can show every order state. | Simulation time differs from the preparation and distance estimate. No courier is involved. |
+| Free Docker hosting | A reviewer can open a public URL without installing Python. | On [Render Free](https://render.com/docs/free), sleep and restarts reset the SQLite file. Use persistent storage for durable accounts. |
+
 ## Identity, storage and concurrency
 
 SQLite retains the existing users and sessions tables and adds parties. Each user owns a JSON state with a profile, personal basket, order snapshots, history, preferences and pending preview. Existing records receive defaults on read. Email and password fields stay outside returned state. PBKDF2-HMAC-SHA256 uses the random account ID as salt and 600,000 iterations. Password computation runs off the event loop. Sessions are random 32-byte bearer values stored only by digest server-side and expire after 24 hours. Logout revokes the current session. The UI keeps the bearer in tab session storage.
@@ -41,7 +116,7 @@ Urgent wording takes priority over normal order lookup. The guidance uses [India
 
 The local executor recognizes confirmation, cancellation and status commands. It asks for clarification on ambiguous quantities, unsupported restaurant references and vague requests. Suggestions can be selected by position. Individual meal requests can build a basket with a preview. An explicit swap identifies one target. Adding another dish never implicitly empties the basket. Multi-item changes pass one validated batch to add_to_cart. Reorders use saved identifiers and current catalogue prices.
 
-With a configured key the official Google SDK receives a bounded plan_meal function schema, recent user turns and outcome summaries, constraints, selected profile fields, preferences and basket IDs. A proposed search invokes the registered search_restaurants tool. Up to eight candidates are represented by position and verified numeric or categorical attributes. A second model call may choose a candidate. The original SDK content is preserved for the function-response round trip. A proposal can influence the search and ranking. Server code still verifies matching, quantities and eligibility. Only server templates and validated tool values reach the response. The agent never executes arbitrary model text, approval flags or an invented order ID.
+With a configured key the official Google SDK receives a bounded plan_meal function schema, recent user turns and outcome summaries, constraints, selected profile fields, preferences and basket IDs. The executor combines accepted filters and invokes the registered search_restaurants tool. With optional reranking, a preliminary search supplies up to eight candidates by position and verified numeric or categorical attributes. A second model call may choose a candidate. The original SDK content is preserved for the function-response round trip. A proposal can influence the search and ranking. Server code still verifies matching, quantities and eligibility. Only server templates and validated tool values reach the response. The agent never executes arbitrary model text, approval flags or an invented order ID.
 
 The planner runs one round by default. GEMINI_RERANK=true enables a second selection round. Each call has a 15-second SDK timeout, above the ten-second minimum observed in the live API. There is one retry for transient failures, no immediate retry on client errors, a 40-second outer deadline and a ten-call MCP ceiling per turn. On failure the local parser takes over and records a visible warning. SDK token metadata is split into prompt and remaining tokens. Optional INR rates per million provide an estimate. Partial metadata or a failed request makes cost unknown. The stream delivers real tool activity followed by incremental presentation of the verified response. Raw model generation and private reasoning are never streamed.
 

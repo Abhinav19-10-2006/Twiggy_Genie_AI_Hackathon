@@ -1,21 +1,53 @@
 # Twiggy Genie
 
-A local food-ordering simulator for India AI Open 2026, Round 2. Explore 120 restaurants and 3,000 dishes in six Indian cities, ask for a meal, review a verified basket and follow a simulated delivery. No payment or real dispatch occurs. The original JSON files and identifiers are unchanged.
+**India AI Open 2026 · Round 2 · AI Engineer**
+Ask for a meal in English or Hinglish, compare dishes, review the basket and follow a simulated delivery. The same eight MCP tools serve the browser and external agents. The original catalogue contains **120 restaurants and 3,000 dishes across six cities**. Orders, delivery and support reports are simulated. No money changes hands.
 
-## Start on this Mac
+[Architecture](ARCHITECTURE.md) · [API and MCP guide](API.md) · [Gemini evaluation](results-gemini.json) · [Fallback evaluation](results.json) · [Photo credits](PHOTOS.md)
+
+## Test logins
+
+| Role | How to start | What to check |
+| --- | --- | --- |
+| Guest | Open the app in a fresh incognito window. No email, password or API key required. | A new Bengaluru vegetarian profile starts with a ₹500 budget and an empty basket. |
+| Returning customer | Select **Guest → Create account**. Use a unique synthetic email such as `judge-<unique-suffix>@example.test`, a display name and a new 8–256 character password. Sign out, then sign back in. | Profile, order history and favourites belong to that account. |
+| Second participant | Open a second browser profile, select the organizer's city and follow a group invite. | Participants edit their own items. Only the organizer can check out. |
+| External evaluator | Call `POST /api/eval/token` for each scenario. | Each response grants a fresh isolated session, valid for 24 hours. |
+
+There are no shared seeded passwords. Use made-up addresses and disposable credentials. A tab keeps its session in browser session storage. Account persistence requires the server's database to survive.
+
+## Setup
+
+Use **Python 3.12**. From a fresh checkout on macOS or Linux, run the following commands. Skip the first two lines if already in the project directory.
 
 ```sh
-cd /Users/abhinavkeshav/Downloads/Twiggy-Genie
+git clone https://github.com/Abhinav19-10-2006/Twiggy_Genie_AI_Hackathon.git
+cd Twiggy_Genie_AI_Hackathon
+# Optional if using an existing Conda environment
+# conda activate twiggy
+test -f .env || cp .env.example .env
 ./start.sh
 ```
 
-Open [Twiggy Genie](http://127.0.0.1:8000). Stop with Control+C. The launcher checks Python 3.12 and uses a project-only .twiggy312 environment, created from the twiggy Conda interpreter on this machine. It leaves the old Python 3.9 .venv, global Python and Conda base alone. The first installation requires internet. For another interpreter set TWIGGY_PYTHON to the absolute path of a Python 3.12 executable. PORT and DB override the listener port and SQLite file. The Windows launcher uses py -3.12.
+Open [the local app](http://127.0.0.1:8000) and check [catalogue health](http://127.0.0.1:8000/health). Stop with Control+C. The launcher verifies Python 3.12 and installs pinned dependencies inside `.twiggy312`. The first run needs internet. It leaves global Python and Conda base alone. On Windows use `start.bat` with the Python 3.12 launcher.
 
-A new tab starts an isolated vegetarian guest in Bengaluru. Use the city button for delivery details and restrictions. Sign up for persistent access across tabs. Guest orders remain tied to the temporary session. Use synthetic addresses for testing. The app bundles Inter, Lucide and [credited category photos](PHOTOS.md) locally. Images are illustrative and do not identify a restaurant's actual dish.
+If Python detection fails, use `TWIGGY_PYTHON=/absolute/path/to/python3.12 ./start.sh`. If port 8000 is busy, check the health link first or run `PORT=8001 ./start.sh` and open [port 8001](http://127.0.0.1:8001).
 
-## Optional services
+## Feature status
 
-Use the local .env file. On a fresh copy create it from .env.example without overwriting an existing file. Restart after edits. The app never needs a key for local fallback, profiles, the MCP client or simulated orders.
+| Area | Status | Scope |
+| --- | --- | --- |
+| Identity and commerce | Implemented | Guest and account sessions, filtered discovery, quantity edits, review, confirmation, tracking and cancellation |
+| AI and MCP | Implemented | Gemini function calling with a server key, deterministic fallback, streamed tool activity and verified replies |
+| Safety | Implemented | Diet, declared allergens, open restaurants, explicit spending ceilings, expiring previews and a second approval above ₹2,000 |
+| Customer tools | Implemented | Favourites, preferences, comparison, meal planner, reorder, groups, order help and local reports |
+| Web experience | Implemented | Responsive light and dark themes, keyboard controls, English and Hinglish ordering, illustrative photos |
+| Voice and weather | Conditional | Browser speech permissions and available voices, optional Open-Meteo observations |
+| Real-world fulfilment | Simulated | No payment processor, courier, restaurant contact, replacement dispatch or refund |
+
+## Configuration and .env.example
+
+Start with the [environment template](.env.example). Keep `.env` private, supply secrets only on the server and restart after changes. Blank keys enable a complete local fallback flow. Keep the developer dashboard disabled on public hosts.
 
 | Variable | Behaviour |
 | --- | --- |
@@ -29,6 +61,31 @@ Use the local .env file. On a fresh copy create it from .env.example without ove
 | DB | Path to the SQLite file, default twiggy.db |
 
 [Gemini function calling](https://ai.google.dev/gemini-api/docs/function-calling) is implemented via google-genai. Configuring it sends the current text, limited recent conversation context, preferences, constraints and selected catalogue attributes to Google and may incur charges. Voice input uses browser speech recognition, which can use a remote service. It fills an editable draft. The user sends it. Choose English or Hindi under Settings. Enable spoken replies with the speaker icon. Support depends on browser permissions and installed voices.
+
+## Competition endpoints and MCP tools
+
+| Interface | Contract |
+| --- | --- |
+| `POST /api/eval/token` | Accepts a JSON profile and returns only `{"token":"<session token>"}`. |
+| `/mcp` | Streamable HTTP at the exact path, with `Authorization: Bearer <session token>` on each request. |
+| `GET /health` | Public readiness and catalogue counts. |
+
+Example evaluation profile
+
+```json
+{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}
+```
+
+Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Use the [official SDK client test](test_mcp.py) or follow the [connection guide](API.md). The eight registered names in order are
+
+1. `search_restaurants`
+2. `get_menu`
+3. `add_to_cart`
+4. `view_cart`
+5. `preview_order`
+6. `place_order`
+7. `track_order`
+8. `cancel_order`
 
 ## Try a demonstration
 
@@ -54,6 +111,17 @@ Try “I’m hungry and don’t want anything too heavy. Something vegetarian wi
 
 Keyboard controls include Enter to send, Shift+Enter for a line break, Command/Ctrl+K to focus the composer and Escape to close a panel or stop generation. Stopping a response cannot undo completed operations. Check your cart when a stream is interrupted.
 
+## AI usage log
+
+| Use | AI contribution | How to verify it |
+| --- | --- | --- |
+| Development | OpenAI Codex assisted with the interface, Python services, tool integration, debugging, regression tests and documentation. | Inspect the source, rerun the tests below and compare the JSON reports with the original [40 intents](data/intents.json). |
+| Runtime | Google Gemini proposes a structured meal plan. Optional reranking selects from verified candidates. | Expand **Genie activity** to inspect the actual mode, sanitized arguments, result counts and elapsed times. |
+| Grounding | Server code selects eligible dishes, calculates totals, enforces consent and renders the final response. Support and checkout commands can run locally. | Inspect [agent.py](agent.py), [commerce.py](commerce.py) and [policy.py](policy.py). No model can supply a valid checkout approval by itself. |
+| Regression | A Chennai request for light vegetarian food within ₹350 initially lost 83 results when conversational words became required dish names. | [Browser](test_browser.py) and [backend](test_safety.py) tests cover the original wording, ranking and an unchanged cart. |
+
+The saved Gemini run below predates the final natural-language ranking fix. The reported token counts describe the app evaluation only. Developer-assistant token usage was not measured.
+
 ## Reproduce verification
 
 ```sh
@@ -65,9 +133,10 @@ Keyboard controls include Enter to send, Shift+Enter for a line break, Command/C
 
 The runner uses a disposable database and loopback port, disables model calls and weather, executes the safety tests, real Python MCP client, streaming web test and all 40 HTTP cases, and updates results.json. Browser captures go under .local. The browser suite waits for an actual simulated status transition. To run tests separately against a **test** instance, set BASE and run test_mcp.py, test_web.py and evaluate.py with the project Python. These scripts create simulated users and orders. Run test_safety.py separately to guarantee its private database.
 
-For a live model evaluation configure .env, ensure the .local folder exists, then run the first command in one terminal and the second in another. This can make paid API calls.
+For a live model evaluation configure .env, then run the first command in one terminal and the second in another. This can make paid API calls.
 
 ```sh
+mkdir -p .local
 DB=.local/gemini-check.db PORT=8124 ./start.sh
 BASE=http://127.0.0.1:8124 .twiggy312/bin/python evaluate.py --provider gemini
 ```
@@ -99,15 +168,21 @@ Five unresolved tasks are retained in [results.json](results.json). Pune has no 
 
 ### Developer dashboard
 
-Open the [app](http://127.0.0.1:8000) first and visit [/developer](http://127.0.0.1:8000/developer) **in the same tab**. Enter DEV_DASHBOARD_KEY from your private .env. A local-only random value has been generated for this workspace. Data access requires both a valid session and the developer key. The browser clears the key field after the request. Restart with a blank key to disable access. Avoid displaying .env during a demo.
+Open the [app](http://127.0.0.1:8000) first and visit [/developer](http://127.0.0.1:8000/developer) **in the same tab**. Enter DEV_DASHBOARD_KEY from your private .env. Set a unique random value locally before starting the server. Data access requires both a valid session and the developer key. The browser clears the key field after the request. Restart with a blank key to disable access. Avoid displaying .env during a demo.
 
 ## API and MCP
 
 See [API.md](API.md) for the token contract and all tools. [ARCHITECTURE.md](ARCHITECTURE.md) explains safety, consent, ordering, privacy and known failures.
 
-## Later deployment considerations
+## Hosting and incognito checks
 
-The Dockerfile uses Python 3.12, a non-root user and one Uvicorn worker. For a future authorized deployment, build the image from this directory. Supply secrets at runtime, keep DEV_DASHBOARD_KEY unset, provide a persistent writable /storage directory owned by the container user, forward PORT, and configure TLS with streaming proxy buffering disabled. Probe /health. Verify the hosted /mcp endpoint and per-user isolation before sharing it. Never copy .env, backups or SQLite files into an image. No deployment is part of the local workflow.
+Use a Docker web service with this repository's root [Dockerfile](Dockerfile), one worker, HTTPS and the host-provided `PORT`. Set the health check path to `/health`. Keep stream buffering disabled. The image runs as an unprivileged user and writes to `/storage/twiggy.db`. For persistent accounts mount writable storage at `/storage`. Never upload a personal database, backups or a local environment file.
+
+For a key-free demo set `AI_PROVIDER=fallback`. To enable Gemini, configure a server-side key and usage limits separately. Leave `DEV_DASHBOARD_KEY` unset. On [Render Free](https://render.com/docs/free), the service sleeps after 15 idle minutes. Allow about a minute for startup. Local SQLite state disappears on sleep, restart or redeploy. Start each evaluation with a new session.
+
+1. Open the hosted root in incognito without a hosting account. Check `/health` for 120 restaurants and 3,000 dishes.
+2. Request a recommendation, inspect the activity, add a dish and review the total. Confirm only the simulated order.
+3. Test the remote bearer flow on an isolated demo using `BASE=https://<your-host> .twiggy312/bin/python test_mcp.py`. This creates two test users and a simulated order.
 
 ## Scope and limitations
 
